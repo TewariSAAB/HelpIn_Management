@@ -78,52 +78,52 @@ export async function loginUser(
     Pool: userPool,
   });
 
+  function saveSession(session) {
+    const accessToken =
+      session
+        .getAccessToken()
+        .getJwtToken();
+
+    const idToken =
+      session
+        .getIdToken()
+        .getJwtToken();
+
+    const refreshToken =
+      session
+        .getRefreshToken()
+        .getToken();
+
+    sessionStorage.setItem(
+      "helpin_access_token",
+      accessToken
+    );
+
+    sessionStorage.setItem(
+      "helpin_id_token",
+      idToken
+    );
+
+    sessionStorage.setItem(
+      "helpin_refresh_token",
+      refreshToken
+    );
+
+    sessionStorage.setItem(
+      "helpin_username",
+      username
+    );
+
+    return { username, accessToken, idToken };
+  }
+
   return new Promise(
     (resolve, reject) => {
       cognitoUser.authenticateUser(
         authenticationDetails,
         {
           onSuccess(session) {
-            const accessToken =
-              session
-                .getAccessToken()
-                .getJwtToken();
-
-            const idToken =
-              session
-                .getIdToken()
-                .getJwtToken();
-
-            const refreshToken =
-              session
-                .getRefreshToken()
-                .getToken();
-
-            sessionStorage.setItem(
-              "helpin_access_token",
-              accessToken
-            );
-
-            sessionStorage.setItem(
-              "helpin_id_token",
-              idToken
-            );
-
-            sessionStorage.setItem(
-              "helpin_refresh_token",
-              refreshToken
-            );
-
-            sessionStorage.setItem(
-              "helpin_username",
-              username
-            );
-
-            resolve({
-              username,
-              accessToken,
-              idToken,
-            });
+            resolve(saveSession(session));
           },
 
           onFailure(error) {
@@ -131,13 +131,25 @@ export async function loginUser(
           },
 
           newPasswordRequired(
-            userAttributes
+            userAttributes, requiredAttributes = []
           ) {
             resolve({
               challenge:
                 "NEW_PASSWORD_REQUIRED",
-              userAttributes,
-              cognitoUser,
+              requiredAttributes: requiredAttributes.filter(
+                name => !userAttributes?.[name]
+              ),
+              complete(password, attributes) {
+                return new Promise((finish, fail) => {
+                  cognitoUser.completeNewPasswordChallenge(password, attributes, {
+                    onSuccess(session) {
+                      saveSession(session);
+                      finish();
+                    },
+                    onFailure: fail,
+                  });
+                });
+              },
             });
           },
         }

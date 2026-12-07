@@ -80,6 +80,9 @@ function HelpInLogo({
 
 function Login() {
   const navigate = useNavigate();
+  const [challenge, setChallenge] = useState(null);
+  const [attributes, setAttributes] = useState({});
+  const firstLogin = mode === "first-login";
 
 
   const [
@@ -187,9 +190,11 @@ function Login() {
           result?.challenge ===
           "NEW_PASSWORD_REQUIRED"
         ) {
-          setError(
-            "This account requires a new password before login can continue."
-          );
+          setChallenge(result);
+          setAttributes({});
+          setPassword("");
+          setShowNewPassword(false);
+          setMode("first-login");
 
           return;
         }
@@ -419,7 +424,7 @@ function Login() {
       clearMessages();
 
       if (
-        !verificationCode.trim()
+        !firstLogin && !verificationCode.trim()
       ) {
         setError(
           "Please enter the verification code."
@@ -451,6 +456,12 @@ function Login() {
       try {
         setLoading(true);
 
+        if (firstLogin) {
+          await challenge.complete(newPassword, attributes);
+          navigate("/admin", { replace: true });
+          return;
+        }
+
         await confirmPasswordReset(
           username.trim(),
           verificationCode.trim(),
@@ -469,6 +480,15 @@ function Login() {
           "Password reset successful. You can now sign in with your new password."
         );
       } catch (err) {
+        if (firstLogin) {
+          if (err?.code === "NotAuthorizedException") {
+            returnToLogin();
+            setError("Your sign-in session ended. Sign in again to continue.");
+          } else {
+            setError(err?.message || "Unable to set your password. Please try again.");
+          }
+          return;
+        }
         console.error(
           "COGNITO CONFIRM RESET ERROR:",
           err
@@ -590,6 +610,9 @@ function Login() {
   ====================================================== */
 
   const returnToLogin = () => {
+    setChallenge(null);
+    setAttributes({});
+    setShowNewPassword(false);
     clearMessages();
 
     setMode("login");
@@ -759,20 +782,19 @@ function Login() {
               CONFIRM RESET HEADING
           ================================================== */}
 
-          {mode === "confirm-reset" && (
+          {(firstLogin || mode === "confirm-reset") && (
             <div className="split-login-heading">
 
               <span>
-                VERIFY ACCOUNT
+                {firstLogin ? "FIRST SIGN-IN" : "VERIFY ACCOUNT"}
               </span>
 
               <h2>
-                Reset Password
+                {firstLogin ? "Set your password" : "Reset Password"}
               </h2>
 
               <p>
-                Enter the verification code and
-                choose a new secure password.
+                {firstLogin ? "Choose a permanent password for your HelpIn account." : "Enter the verification code and choose a new secure password."}
               </p>
 
             </div>
@@ -1084,7 +1106,7 @@ function Login() {
               CONFIRM PASSWORD RESET FORM
           ================================================== */}
 
-          {mode === "confirm-reset" && (
+          {(firstLogin || mode === "confirm-reset") && (
             <>
               <form
                 className="split-login-form"
@@ -1093,7 +1115,17 @@ function Login() {
                 }
               >
 
-                <div className="split-login-field">
+                {firstLogin ? challenge.requiredAttributes.map(name => (
+                  <div className="split-login-field" key={name}>
+                    <label htmlFor={"first-" + name}>{name.replaceAll("_", " ")}</label>
+                    <div className="split-login-input">
+                      <input id={"first-" + name} type={name === "email" ? "email" : "text"}
+                        value={attributes[name] || ""} disabled={loading} required
+                        onChange={event => setAttributes({ ...attributes, [name]: event.target.value })}
+                      />
+                    </div>
+                  </div>
+                )) : <div className="split-login-field">
 
                   <label htmlFor="verification-code">
                     Verification Code
@@ -1126,7 +1158,7 @@ function Login() {
 
                   </div>
 
-                </div>
+                </div>}
 
 
                 <div className="split-login-field">
@@ -1242,10 +1274,10 @@ function Login() {
                   disabled={loading}
                 >
                   {loading
-                    ? "Resetting password..."
+                    ? (firstLogin ? "Saving password..." : "Resetting password...")
                     : (
                       <>
-                        Reset Password
+                        {firstLogin ? "Set password and sign in" : "Reset Password"}
                         <span>
                           →
                         </span>
@@ -1257,6 +1289,7 @@ function Login() {
 
 
               <div className="reset-actions">
+                {!firstLogin && <>
 
                 <button
                   type="button"
@@ -1271,7 +1304,7 @@ function Login() {
 
                 <span>
                   •
-                </span>
+                </span></>}
 
                 <button
                   type="button"
